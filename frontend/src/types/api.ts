@@ -248,6 +248,7 @@ export interface DmTest {
 export interface EvaluationModel {
   id: string;
   name: string;
+  family: string;
   mean_qlike: number;
   mean_mse: number;
   rank_qlike: number;
@@ -279,5 +280,106 @@ export interface Evaluation {
   data_end: string;
   models: EvaluationModel[];
   excluded: string[];
+  notes: string[];
   cumulative: { dates: string[]; series: Record<string, number[]> };
+}
+
+export interface WatchItem {
+  symbol: string;
+  name: string;
+  exchange: string;
+  currency: string;
+  asset_type: string;
+  added_at: string;
+  as_of: string | null;
+  price: number | null;
+  change_pct: number | null;
+  return_1m_pct: number | null;
+  return_1y_pct: number | null;
+  volatility_1y_pct: number | null;
+}
+
+export interface Position {
+  symbol: string;
+  name: string;
+  exchange: string;
+  quantity: number;
+  avg_cost: number | null;
+  last_price: number;
+  market_value: number;
+  weight_pct: number;
+  unrealised_pnl: number;
+  unrealised_pct: number | null;
+  realised_pnl: number;
+}
+
+export interface Portfolio {
+  id: number;
+  name: string;
+  currency: "ZAR" | "USD";
+  initial_cash: number;
+  fee_bps: number;
+  created_at: string;
+  cash: number;
+  invested: number;
+  nav: number;
+  as_of: string | null;
+  total_return_pct: number;
+  realised_pnl: number;
+  unrealised_pnl: number;
+  fees_paid: number;
+  trade_count: number;
+}
+
+export interface PortfolioDetail extends Portfolio {
+  positions: Position[];
+}
+
+export interface PaperTrade {
+  id: number;
+  date: string;
+  symbol: string;
+  name: string;
+  exchange: string;
+  side: "buy" | "sell";
+  quantity: number;
+  price: number;
+  value: number;
+  fee: number;
+}
+
+export interface TradeInput {
+  symbol: string;
+  exchange?: string;
+  side: "buy" | "sell";
+  quantity: number;
+  date?: string;
+}
+
+export interface PortfolioInput {
+  name: string;
+  currency: "ZAR" | "USD";
+  initial_cash: number;
+  fee_bps: number;
+}
+
+export interface Structure {
+  symbols: string[];
+  observations: number;
+  volatility_pct: number[];
+  contribution_pct: number[];
+  correlation: number[][];
+  portfolio_volatility_pct: number;
+  diversification_ratio: number | null;
+  average_correlation: number | null;
+}
+
+export interface PortfolioAnalysis {
+  nav: Point[];
+  cumulative_return: Point[];
+  summary: RiskSummary | null;
+  drawdown: Drawdown | null;
+  var: VarRow[];
+  structure: Structure | null;
+  notes: string[];
 }

@@ -7,7 +7,14 @@ import Icon from "./Icon";
 import Badge from "./Badge";
 import { cn } from "../../utils/cn";
 
-export default function SearchBar() {
+interface Props {
+  /** Called with the chosen stock. Without it, choosing opens the stock page. */
+  onSelect?: (c: Company) => void;
+  label?: string;
+  placeholder?: string;
+}
+
+export default function SearchBar({ onSelect, label = "Search stocks and indices", placeholder = "Search by name or symbol" }: Props = {}) {
   const navigate = useNavigate();
   const listId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -61,6 +68,7 @@ export default function SearchBar() {
   const choose = (c: Company) => {
     setOpen(false);
     setQuery("");
+    if (onSelect) return onSelect(c);
     navigate(`/stocks/${encodeURIComponent(c.symbol)}?exchange=${encodeURIComponent(c.exchange)}`);
   };
 
@@ -87,11 +95,11 @@ export default function SearchBar() {
       <input
         type="search"
         role="combobox"
-        aria-label="Search stocks and indices"
+        aria-label={label}
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"
-        placeholder="Search by name or symbol"
+        placeholder={placeholder}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);

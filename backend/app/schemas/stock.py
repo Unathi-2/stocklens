@@ -296,6 +296,7 @@ class DmOut(BaseModel):
 class EvaluationModelOut(BaseModel):
     id: str
     name: str
+    family: str
     mean_qlike: float
     mean_mse: float
     rank_qlike: int
@@ -330,4 +331,5 @@ class EvaluationOut(BaseModel):
     data_end: date
     models: list[EvaluationModelOut]
     excluded: list[str]
+    notes: list[str] = []
     cumulative: CumulativeOut

@@ -1,0 +1,5 @@
+# Only needed to run `python -m app.scripts.evaluate --ml` (Codespace or CI), not on the API host.
+-r requirements.txt
+scikit-learn>=1.4
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2

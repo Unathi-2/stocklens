@@ -30,6 +30,13 @@ class EvaluationNotFound(Exception):
         self.symbol = symbol
 
 
+class ClientError(Exception):
+    """A request the API understood but will not carry out. Carries its own status and code."""
+
+    def __init__(self, status: int, code: str, message: str):
+        self.status, self.code, self.message = status, code, message
+
+
 class InvalidParameter(Exception):
     def __init__(self, message: str):
         self.message = message
@@ -69,3 +76,7 @@ def register_error_handlers(app: FastAPI) -> None:
             f"Run: python -m app.scripts.evaluate --symbols {exc.symbol}"
         )
         return JSONResponse(status_code=404, content=_body("evaluation_not_found", msg))
+
+    @app.exception_handler(ClientError)
+    async def _client_error(_: Request, exc: ClientError):
+        return JSONResponse(status_code=exc.status, content=_body(exc.code, exc.message))

@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from app.analytics import ml_volatility as ml
 from app.analytics import volatility as vol
 
 LN2 = math.log(2.0)
@@ -31,7 +32,11 @@ PROXIES = ("parkinson", "garman_klass", "squared_return")
 MCS_ALPHA = 0.10
 BOOTSTRAP_DRAWS = 1000
 SEED = 20241111
-MODEL_ORDER = [m for m, _ in vol.MODELS]
+GARCH_ORDER = [m for m, _ in vol.MODELS]
+ML_ORDER = [m for m, _ in ml.ML_MODELS]
+MODEL_ORDER = GARCH_ORDER + ML_ORDER
+NAMES = {**vol.NAMES, **ml.ML_NAMES}
+FAMILY = {**{m: "GARCH family" for m in GARCH_ORDER}, **{m: "Machine learning" for m in ML_ORDER}}
 FIT_ORDER = ["sgarch", "egarch", "gjr", "figarch", "aparch", "fgarch"]  # aparch before fgarch: it seeds fgarch
 
 
@@ -75,8 +80,8 @@ def _fit_window(model_id: str, win: pd.Series, hint: dict | None):
     return res.params, bool(res.convergence_flag == 0)
 
 
-def _block_variance(model_id: str, params, r: pd.Series, s: int, e: int, init_var: float) -> np.ndarray:
-    """One step ahead variance for observations s..e-1 with parameters held fixed.
+def _conditional_variance(model_id: str, params, r: pd.Series, e: int, init_var: float) -> np.ndarray:
+    """One step ahead variance for observations 0..e-1 with parameters held fixed.
 
     The model only sees returns up to e. For FIGARCH, arch sets the pre sample variance from the series it is
     given, so forecasts in a block carry a negligible (below 0.05 percent) dependence on that block's own returns.
@@ -85,15 +90,24 @@ def _block_variance(model_id: str, params, r: pd.Series, s: int, e: int, init_va
 
     if model_id == "fgarch":
         sig, _, _ = vol._fgarch_filter(params, r.to_numpy(dtype=float)[:e], init_var=init_var)
-        return sig[s:e] ** 2
+        return sig**2
     model = arch_model(r.iloc[:e], mean="Constant", dist="normal", rescale=False, **vol.ARCH_SPECS[model_id])
-    return model.fix(params).conditional_volatility.to_numpy()[s:e] ** 2
+    return model.fix(params).conditional_volatility.to_numpy() ** 2
 
 
-def rolling_forecasts(r: pd.Series, window: int = 500, refit_every: int = 20, progress=None) -> dict:
+def _block_variance(model_id: str, params, r: pd.Series, s: int, e: int, init_var: float) -> np.ndarray:
+    return _conditional_variance(model_id, params, r, e, init_var)[s:e]
+
+
+def rolling_forecasts(
+    r: pd.Series, window: int = 500, refit_every: int = 20, progress=None,
+    rv: pd.Series | None = None, ml_models: list[str] | None = None,
+) -> dict:
     """Rolling one day ahead variance forecasts for the six models.
 
     r: daily log returns in percent. Forecasts exist for observations window .. len(r)-1.
+    rv, ml_models: a raw variance proxy (Parkinson) aligned with r and the machine learning models to add
+    (ids from ml_volatility). The GARCH family models are always included.
     """
     import warnings
 
@@ -103,9 +117,16 @@ def rolling_forecasts(r: pd.Series, window: int = 500, refit_every: int = 20, pr
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        forecasts = {m: np.full(n, np.nan) for m in MODEL_ORDER}
-        failures = {m: 0 for m in MODEL_ORDER}
-        non_converged = {m: 0 for m in MODEL_ORDER}
+        ml_models = list(ml_models or [])
+        if ml_models and rv is None:
+            raise ValueError("machine learning models need a variance proxy")
+        ml.reset_state()
+        order = GARCH_ORDER + [m for m in ML_ORDER if m in ml_models]
+        forecasts = {m: np.full(n, np.nan) for m in order}
+        failures = {m: 0 for m in order}
+        non_converged = {m: 0 for m in order}
+        r_arr = r.to_numpy(dtype=float)
+        rv_arr = rv.to_numpy(dtype=float) if rv is not None else None
         last_params: dict = {}
         starts = list(range(window, n, refit_every))
 
@@ -135,6 +156,22 @@ def rolling_forecasts(r: pd.Series, window: int = 500, refit_every: int = 20, pr
                     if not (np.all(np.isfinite(h)) and np.all(h > 0)):
                         continue
                 forecasts[m][s:e] = h
+            if ml_models:
+                garch_var = None
+                if "gjr" in last_params:
+                    try:
+                        garch_var = _conditional_variance("gjr", last_params["gjr"], r, e, init_var)
+                    except Exception:  # noqa: BLE001 - the hybrid is skipped for this block
+                        garch_var = None
+                todo = [m for m in ml_models if m != "garch_lstm" or garch_var is not None]
+                for m in ml_models:
+                    if m not in todo:
+                        failures[m] += 1
+                for m in todo:
+                    try:
+                        forecasts[m][s:e] = ml.forecast_block([m], rv_arr[:e], r_arr[:e], s, e, window, garch_var)[m]
+                    except Exception:  # noqa: BLE001 - leave this block empty for the model and count it
+                        failures[m] += 1
             if progress:
                 progress(k + 1, len(starts))
 
@@ -228,8 +265,9 @@ def evaluate(payload: dict, proxy: str = "parkinson", benchmark: str = "sgarch",
     if proxy not in PROXIES:
         raise ValueError(f"unknown proxy {proxy}")
     forecasts = {m: np.asarray(v, dtype=float) for m, v in payload["forecasts"].items()}
-    usable = [m for m in MODEL_ORDER if m in forecasts and np.isfinite(forecasts[m]).mean() > 0.5]
-    excluded = [m for m in MODEL_ORDER if m not in usable]
+    present = [m for m in MODEL_ORDER if m in forecasts]
+    usable = [m for m in present if np.isfinite(forecasts[m]).mean() > 0.5]
+    excluded = [m for m in present if m not in usable]
     if benchmark not in usable:
         raise ValueError("benchmark model has no forecasts")
 
@@ -263,7 +301,8 @@ def evaluate(payload: dict, proxy: str = "parkinson", benchmark: str = "sgarch",
     for j, m in enumerate(usable):
         rows.append({
             "id": m,
-            "name": vol.NAMES[m],
+            "name": NAMES[m],
+            "family": FAMILY[m],
             "mean_qlike": float(mean_q[j]),
             "mean_mse": float(mean_m[j]),
             "rank_qlike": int(rank_q[j]),
@@ -291,5 +330,6 @@ def evaluate(payload: dict, proxy: str = "parkinson", benchmark: str = "sgarch",
         "mcs_alpha": alpha,
         "models": rows,
         "excluded": excluded,
+        "notes": list(payload.get("notes", [])),
         "cumulative": {"dates": [str(d) for d in dates], "series": cum},
     }

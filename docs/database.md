@@ -7,6 +7,9 @@ Phase 2 covers the market data core. User, portfolio and analysis tables arrive 
 ```mermaid
 erDiagram
     companies ||--o{ price_history : has
+    companies ||--o{ watchlist_items : followed_in
+    companies ||--o{ paper_trades : traded_in
+    paper_portfolios ||--o{ paper_trades : holds
     companies {
         int id PK
         string symbol
@@ -34,7 +37,35 @@ erDiagram
         bigint volume
         timestamptz created_at
     }
+    watchlist_items {
+        int id PK
+        string workspace_id
+        int company_id FK
+        timestamptz created_at
+    }
+    paper_portfolios {
+        int id PK
+        string workspace_id
+        string name
+        string currency
+        numeric initial_cash
+        numeric fee_bps
+        timestamptz created_at
+    }
+    paper_trades {
+        int id PK
+        int portfolio_id FK
+        int company_id FK
+        date trade_date
+        string side
+        int quantity
+        numeric price
+        numeric fee
+        timestamptz created_at
+    }
 ```
+
+watchlist_items is unique on (workspace_id, company_id). workspace_id is an anonymous browser identity, not a user account.
 
 ## Decisions
 

@@ -12,6 +12,7 @@ import RangeSelector from "../components/ui/RangeSelector";
 import Select from "../components/ui/Select";
 import Tabs, { type TabItem } from "../components/ui/Tabs";
 import Toggle from "../components/ui/Toggle";
+import WatchButton from "../components/ui/WatchButton";
 import RiskTab from "./RiskTab";
 import StatisticsTab from "./StatisticsTab";
 import VolatilityTab from "./VolatilityTab";
@@ -99,6 +100,7 @@ export default function Stock() {
               <Badge tone="accent">{p.symbol}</Badge>
               <Badge>{p.exchange}</Badge>
               <Badge>{isIndex ? "Index points" : currencyLabel(p.currency)}</Badge>
+              <WatchButton symbol={p.symbol} exchange={p.exchange} />
             </div>
             <h1 className="mt-2 font-serif text-3xl font-medium">{p.name}</h1>
           </>

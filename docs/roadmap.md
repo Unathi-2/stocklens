@@ -13,7 +13,7 @@ Portfolio ready means phases 0 to 10 plus basic deployment. Phases 11 and later 
 - [x] Phase 8 Risk and volatility engine
 - [x] Phase 9 Volatility forecasting and model comparison (six models, in sample comparison)
 - [x] Phase 10 Out of sample forecast evaluation (rolling re-estimation, QLIKE and MSE, Diebold Mariano, Model Confidence Set)
-- [ ] Phase 11 Machine learning and deep learning volatility models (HAR, ridge, boosting, LSTM, GARCH-LSTM), scored on the Phase 10 harness
-- [ ] Phase 12 Watchlists and paper portfolio (auth optional)
+- [x] Phase 11 Machine learning and deep learning volatility models (HAR, ridge, boosting, LSTM, GARCH-LSTM), scored on the Phase 10 harness
+- [x] Phase 12 Watchlists and paper portfolio (anonymous browser workspace instead of accounts)
 - [ ] Phase 13 Hardening: tests, security, caching
 - [~] Phase 14 Deployment (first live version, docs/deployment.md); case study still to write

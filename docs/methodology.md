@@ -79,3 +79,34 @@ Run with `python -m app.scripts.evaluate` (about 15 to 60 seconds per stock). Re
 **Model Confidence Set.** Hansen, Lunde and Nason (2011), range statistic T_max with a circular block bootstrap (1,000 draws, block length floor(n^(1/3)), fixed seed). Models are eliminated one at a time while equal predictive ability is rejected at 10 percent. A model is in the set when its MCS p value is at least 0.10. A large set is common with a few years of data and means the models cannot be separated.
 
 Limits: one day ahead variance only (no multi step evaluation), one benchmark for the pairwise tests, normal errors in every model, and results from a single stock and period, so they say little about other stocks or other times.
+
+## Machine learning and deep learning models (phase 11)
+
+Five models are added to the Phase 10 harness with the same window, re-estimation dates and one day ahead forecasts, so the same losses, Diebold Mariano tests and Model Confidence Set apply. They run only in the batch job (`python -m app.scripts.evaluate --ml`) and need `pip install -r requirements-ml.txt` (scikit-learn and PyTorch, CPU). The API host does not need them. A model whose library is missing is skipped and a note is stored with the result.
+
+**Target.** The log of the Parkinson range proxy. Inside each estimation window the proxy is multiplied by mean(r^2) / mean(proxy), using that window only, so forecasts are on the same scale as the squared returns the GARCH models are judged against. Days with a zero range are floored at 0.1 percent of the window mean. A forecast is exp(prediction) times Duan's smearing factor (the mean of exp(residual)), which converts a geometric mean into a mean.
+
+**Features** (all use data up to the previous day): log proxy at lags 1, 2 and 3, log of the 5 day and 22 day mean proxy, a down day flag, the flag times the lag 1 log proxy, and the log squared return plus a small constant. A test checks that changing later data leaves earlier features unchanged.
+
+| Model | Specification |
+|---|---|
+| HAR-RV | OLS (Corsi, 2009) on the log proxy of yesterday, the 5 day mean and the 22 day mean |
+| Ridge regression | All eight features, standardised, penalty chosen by generalised cross validation from 12 values |
+| Gradient boosting | 150 depth 2 trees, learning rate 0.05, subsample 0.8, fixed seed |
+| LSTM | One layer with 8 units over the last 22 days of the log proxy, the down day flag and the log squared return, then a linear output. Adam, weight decay 0.001, mini batches of 64. The last 20 percent of each window (in time order) selects the stopping epoch and the smearing factor. Weights warm start from the previous re-estimation. Forecasts are kept within the range of log targets seen in training. |
+| GARCH-LSTM | The same LSTM with the GJR-GARCH one day ahead log variance (estimated on the window) added before the output layer, in the spirit of Kim and Won (2018) |
+
+Seeds are fixed, so repeated runs agree to numerical precision on the same machine.
+
+Caveats. The ML models are trained on the range proxy, so the squared return option on the evaluation tab is the fairest check for them. A window of 500 days gives a neural network little data. Hyperparameters were set once and not tuned per stock, and a stock by stock search would need an inner validation scheme to avoid overfitting the evaluation. Results from one stock and one period say little about other stocks.
+
+
+## Paper portfolios (phase 12)
+
+- Fills happen at the stored close of the chosen day, with an optional commission in basis points. There is no slippage and no intraday price.
+- One currency per portfolio. JSE prices are held in cents (ZAc) and converted to rand for cash and value.
+- Cash starts at the initial amount and only trades and fees change it, so the NAV series is a time weighted record and its returns need no adjustment for deposits.
+- Positions use weighted average cost. A sale realises (price minus average cost) per share, less its fee.
+- NAV uses closing prices, not adjusted closes, so dividends are not paid into cash. It is a price return. Market holidays keep the last price.
+- Ratios, drawdown, VaR and ES reuse the single stock risk functions on the NAV series. Statistics need 60 days of NAV, and the annualised return and Calmar ratio are hidden under one year of history.
+- Risk structure uses daily log returns of adjusted closes over the last 252 days on which every holding traded, with current weights. Risk contribution of holding i is w_i (Sigma w)_i divided by the portfolio variance, so the contributions add to 100 percent. Cash has weight but no risk. The diversification ratio is the weighted average volatility of the holdings over the volatility of the holdings sleeve.

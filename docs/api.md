@@ -33,3 +33,21 @@ Parameters: period (default 5y), start, end, exchange. Returns 422 insufficient_
 | GET | /api/v1/stocks/{symbol}/forecast-evaluation | Out of sample losses, ranks, Diebold Mariano tests and Model Confidence Set for the six volatility models |
 
 Parameters: proxy (parkinson, garman_klass or squared_return, default parkinson), exchange. The result is read from the table `volatility_evaluations`, which is filled by `python -m app.scripts.evaluate`. Returns 404 evaluation_not_found when no run is stored for the stock. Losses and tests are computed on request from the stored forecasts, so changing the proxy needs no new run.
+
+
+## Watchlist and paper portfolios (phase 12)
+
+There are no accounts. The browser creates a random workspace id, keeps it in local storage and sends it in the `X-Workspace-Id` header (16 to 64 letters, digits or hyphens). It is a label, not a secret: it separates one browser's lists from another's, nothing more. A missing or malformed header returns 400 `workspace_required`. Someone else's portfolio returns 404 `portfolio_not_found`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /api/v1/watchlist | Followed stocks with last close, day, 1 month and 1 year return, 1 year volatility |
+| PUT | /api/v1/watchlist/{symbol} | Add a stock (idempotent). Max 30, else 409 limit_reached |
+| DELETE | /api/v1/watchlist/{symbol} | Remove a stock. Returns `removed` true or false |
+| GET, POST | /api/v1/portfolios | List, or create (name, currency ZAR or USD, initial_cash 1,000 to 1bn, fee_bps 0 to 500). Max 5 |
+| GET, DELETE | /api/v1/portfolios/{id} | Cash, positions, NAV and profit. Delete removes the trades too |
+| GET, POST | /api/v1/portfolios/{id}/trades | List newest first, or place a trade (symbol, exchange, side, whole shares, optional date). Max 500 |
+| DELETE | /api/v1/portfolios/{id}/trades/{trade_id} | Remove a trade, unless a later trade then becomes impossible (409) |
+| GET | /api/v1/portfolios/{id}/analysis | NAV, cumulative return, ratios, drawdown, VaR and ES, correlations, risk contributions, notes |
+
+A trade fills at the stored close of its date (default: the latest stored day). It returns 422 `trade_rejected` for an index, a stock in the wrong currency, a day without a stored close, not enough cash, or selling more than is held. Trades are replayed in date order, so a back dated trade is checked against what was held on that day. Statistics that need history come back as null with an explanation in `notes`.

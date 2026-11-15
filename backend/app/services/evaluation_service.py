@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analytics import evaluation
+from app.analytics import ml_volatility
 from app.analytics.returns import log_returns
 from app.core.errors import EvaluationNotFound, InsufficientData, InvalidParameter
 from app.models import Company, PriceHistory, VolatilityEvaluation
@@ -38,17 +39,25 @@ def _clean(values, digits=6):
 
 
 def run_evaluation(
-    db: Session, company: Company, window: int = DEFAULT_WINDOW, refit_every: int = DEFAULT_REFIT_EVERY, progress=None
+    db: Session, company: Company, window: int = DEFAULT_WINDOW, refit_every: int = DEFAULT_REFIT_EVERY, progress=None,
+    ml: bool = False,
 ) -> VolatilityEvaluation:
-    """Compute rolling forecasts for one company and store them, replacing any earlier run."""
+    """Compute rolling forecasts for one company and store them, replacing any earlier run.
+
+    ml=True adds HAR, ridge, gradient boosting, LSTM and GARCH-LSTM where their libraries are installed.
+    """
     df = _frame(db, company)
     r = log_returns(df["adjusted_close"]) * 100.0
     if len(r) < window + MIN_FORECASTS:
         raise InsufficientData(company.symbol)
 
-    out = evaluation.rolling_forecasts(r, window=window, refit_every=refit_every, progress=progress)
-    start = out["forecast_start"]
     proxies = evaluation.variance_proxies(df)
+    ml_ids, notes = ml_volatility.usable_models() if ml else ([], [])
+    out = evaluation.rolling_forecasts(
+        r, window=window, refit_every=refit_every, progress=progress,
+        rv=proxies["parkinson"].reindex(r.index) if ml_ids else None, ml_models=ml_ids,
+    )
+    start = out["forecast_start"]
     dates = r.index[start:]
     payload = {
         "dates": [d.date().isoformat() for d in dates],
@@ -56,6 +65,7 @@ def run_evaluation(
         "proxies": {k: _clean(v.reindex(dates).to_numpy()) for k, v in proxies.items()},
         "failures": out["failures"],
         "non_converged": out["non_converged"],
+        "notes": notes,
     }
     row = db.scalar(select(VolatilityEvaluation).where(VolatilityEvaluation.company_id == company.id))
     if row is None:
@@ -81,6 +91,7 @@ def get_evaluation(db: Session, company: Company, proxy: str) -> EvaluationOut:
         raise InvalidParameter(str(exc)) from exc
     return EvaluationOut.model_validate({
         **result,
+        "notes": row.payload.get("notes", []),
         "window": row.window,
         "refit_every": row.refit_every,
         "run_at": row.created_at,

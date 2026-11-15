@@ -11,7 +11,8 @@ import { useApi } from "../hooks/useApi";
 import { api } from "../services/api";
 import type { DmTest, EvaluationModel, Proxy } from "../types/api";
 import { formatDate, formatNumber } from "../utils/format";
-import { MODEL_COLORS } from "../utils/models";
+import { DASHED_MODELS, MODEL_COLORS } from "../utils/models";
+import Toggle from "../components/ui/Toggle";
 
 const PROXIES: { value: Proxy; label: string }[] = [
   { value: "parkinson", label: "Parkinson range" },
@@ -50,13 +51,19 @@ export default function EvaluationTab({ symbol, exchange }: { symbol: string; ex
   const res = useApi(() => api.getForecastEvaluation(symbol, { proxy, exchange }), [symbol, exchange, proxy]);
   const d = res.data;
 
+  const [visible, setVisible] = useState<Record<string, boolean>>({});
+  // by default the five best models by QLIKE are drawn, the rest can be switched on
+  const isOn = (id: string) => visible[id] ?? ((d?.models.find((m) => m.id === id)?.rank_qlike ?? 99) <= 5);
+
   const series: VolSeries[] = useMemo(
-    () => (d ? Object.entries(d.cumulative.series).map(([id, v]) => ({
+    () => (d ? Object.entries(d.cumulative.series).filter(([id]) => isOn(id)).map(([id, v]) => ({
       name: d.models.find((m) => m.id === id)?.name ?? id,
       color: MODEL_COLORS[id],
+      dashed: DASHED_MODELS.has(id),
       points: d.cumulative.dates.map((date, i) => ({ date, value: v[i] })),
     })) : []),
-    [d],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [d, visible],
   );
 
   const picker = (
@@ -88,7 +95,10 @@ export default function EvaluationTab({ symbol, exchange }: { symbol: string; ex
       render: (m) => (
         <span className="flex items-center gap-2">
           <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: MODEL_COLORS[m.id] }} />
-          {m.name}
+          <span className="flex flex-col">
+            <span>{m.name}</span>
+            <span className="text-xs text-muted">{m.family}</span>
+          </span>
         </span>
       ),
     },
@@ -127,6 +137,12 @@ export default function EvaluationTab({ symbol, exchange }: { symbol: string; ex
           Lower loss is better. QLIKE punishes forecasts that are too low more than forecasts that are too high, and
           it is the loss most used for volatility. MSE is dominated by a few extreme days, so read the two together.
         </p>
+        {d.models.some((m) => m.family === "Machine learning") && (
+          <p>
+            Neural networks trained on a few hundred days have little data to learn from, so check how the ranking
+            changes with a longer window before drawing conclusions.
+          </p>
+        )}
         <p>
           The test against {benchmarkName} is a Diebold Mariano test of equal expected loss. The confidence set keeps
           every model that cannot be told apart from the best at the {Math.round(d.mcs_alpha * 100)}% level. A larger
@@ -134,12 +150,22 @@ export default function EvaluationTab({ symbol, exchange }: { symbol: string; ex
         </p>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Models shown in the chart">
+        <span className="text-sm text-muted">Show in chart</span>
+        {d.models.filter((m) => m.id !== d.benchmark).map((m) => (
+          <Toggle key={m.id} pressed={isOn(m.id)} onChange={(on) => setVisible((v) => ({ ...v, [m.id]: on }))} swatch={MODEL_COLORS[m.id]}>
+            {m.name}
+          </Toggle>
+        ))}
+      </div>
+
       <Panel title={`Cumulative QLIKE advantage over ${benchmarkName}`}>
         <VolatilityChart series={series} label={`Cumulative QLIKE loss of ${benchmarkName} minus each model`} height={280} format={fmtCum} />
         <Legend series={series} />
         <p className="mt-3 max-w-prose text-sm text-muted">
           A line that rises means the model has had lower loss than {benchmarkName} over that stretch. A steady slope
-          is a consistent edge. A jump on a few days means the result rests on a few events.
+          is a consistent edge. A jump on a few days means the result rests on a few events. Dashed lines are machine
+          learning models.
         </p>
       </Panel>
 
@@ -153,6 +179,15 @@ export default function EvaluationTab({ symbol, exchange }: { symbol: string; ex
             {d.dropped > 0 && ` ${d.dropped} days with no usable proxy or forecast were left out of every model.`}
           </li>
           <li>Run on {formatDate(d.run_at.slice(0, 10))}, with data to {formatDate(d.data_end)}. Run the batch command again after new prices are loaded.</li>
+          {d.models.some((m) => m.family === "Machine learning") && (
+            <li>
+              The machine learning models (HAR, ridge, gradient boosting, LSTM and GARCH-LSTM) are re-trained on the same
+              window and dates. They are trained to predict the log of the Parkinson range proxy, rescaled to the
+              scale of squared returns inside each window, and their forecasts are corrected for the log transform. The
+              squared return option is therefore the fairest check for them. GARCH-LSTM adds the GJR-GARCH forecast as an input.
+            </li>
+          )}
+          {d.notes.map((n) => <li key={n}>{n}.</li>)}
           {problems && <li>Some re-fits failed or did not converge. A failed re-fit reuses the previous parameters.</li>}
           {d.excluded.length > 0 && <li>Left out because they produced no usable forecasts: {d.excluded.join(", ")}.</li>}
         </ul>
