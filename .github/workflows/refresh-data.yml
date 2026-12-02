@@ -1,8 +1,8 @@
 name: Refresh market data
 on:
   schedule:
-    # Tuesday to Saturday 03:00 UTC: stores the previous trading day for JSE and US markets.
-    - cron: "0 3 * * 2-6"
+    # 1st of every month at 03:00 UTC: stores all trading days up to the end of the previous month.
+    - cron: "0 3 1 * *"
   workflow_dispatch:
 jobs:
   ingest:
